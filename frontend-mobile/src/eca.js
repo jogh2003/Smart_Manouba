@@ -22,7 +22,7 @@ export const RULES = {
     why: (c) => c.expertise === 'debutant' ? 'Profil débutant : pictogrammes et étapes détaillées.' : 'Profil expert : vue compacte directe.' },
   R6: { name: 'Mode dégradé réseau', dwell: [0, 3000],
     enter: (c) => c.network !== 'online', exit: (c) => c.network === 'online',
-    why: (c) => `Réseau ${c.network === 'offline' ? 'absent' : 'faible'} : signalements mis en file locale, synchronisation automatique au retour.` },
+    why: (c) => `Réseau ou API ${c.network === 'offline' ? 'indisponible' : 'instable'} : signalements mis en file locale, synchronisation automatique au retour.` },
 }
 export const initState = () => Object.fromEntries(Object.keys(RULES).map((id) => [id, { active: false, pending: null, dismissed: false }]))
 

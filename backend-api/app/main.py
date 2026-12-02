@@ -39,7 +39,12 @@ async def lifespan(_: FastAPI):
 
 
 app = FastAPI(title="Smart Manouba – Tri des déchets", version="1.0.0", lifespan=lifespan)
-app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"],
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
 app.mount("/uploads", StaticFiles(directory=UPLOADS), name="uploads")
 
 DASH = ROOT / "dashboard-web"

@@ -9,6 +9,7 @@ import { createServer } from 'vite'
 
 let vite
 let views
+let eca
 
 before(async () => {
   vite = await createServer({
@@ -20,6 +21,7 @@ before(async () => {
     logLevel: 'silent',
   })
   views = await vite.ssrLoadModule('/src/Views.jsx')
+  eca = await vite.ssrLoadModule('/src/eca.js')
 })
 
 after(async () => {
@@ -77,4 +79,51 @@ test('municipal dashboard is present and its inline JavaScript parses', async ()
   for (const [, source] of inlineScripts) {
     assert.doesNotThrow(() => new Script(source), 'dashboard JavaScript should be syntactically valid')
   }
+  assert.match(html, /Démo locale/)
+})
+
+test('ECA uncertainty asks for category confirmation, then clears after validation', () => {
+  const context = {
+    binDist: 0,
+    severity: 0,
+    confidence: 0.55,
+    expertise: 'intermediaire',
+    lux: 0,
+    speed: 0,
+    network: 'online',
+    zoneStatus: 'normal',
+  }
+  const first = eca.step(eca.initState(), context, 1000)
+  assert.ok(first.state.R4.active)
+  assert.equal(eca.derive({ R4: true }, context).showTop2, true)
+
+  const validated = eca.step(first.state, { ...context, confidence: null }, 1100)
+  assert.equal(validated.state.R4.active, false)
+  assert.ok(validated.events.some((event) => event.id === 'R4' && event.type === 'off'))
+})
+
+test('ECA hotspot and network rules honor activation and recovery delays', () => {
+  const context = {
+    binDist: 0,
+    severity: 0,
+    confidence: null,
+    expertise: 'intermediaire',
+    lux: 0,
+    speed: 0,
+    network: 'offline',
+    zoneStatus: 'hotspot',
+  }
+  const initial = eca.step(eca.initState(), context, 1000)
+  assert.equal(initial.state.R2.active, false)
+  assert.equal(initial.state.R6.active, true)
+
+  const hotspotActive = eca.step(initial.state, context, 3000)
+  assert.equal(hotspotActive.state.R2.active, true)
+
+  const reconnecting = eca.step(hotspotActive.state, { ...context, zoneStatus: 'normal', network: 'online' }, 3100)
+  assert.equal(reconnecting.state.R2.active, true)
+  assert.equal(reconnecting.state.R6.active, true)
+  const recovered = eca.step(reconnecting.state, { ...context, zoneStatus: 'normal', network: 'online' }, 6200)
+  assert.equal(recovered.state.R2.active, false)
+  assert.equal(recovered.state.R6.active, false)
 })

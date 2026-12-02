@@ -1,4 +1,6 @@
 import os
+from uuid import uuid4
+
 os.environ["SMART_MANOUBA_DB"] = "sqlite:///./test_smoke.db"
 from fastapi.testclient import TestClient
 from app.main import app
@@ -14,6 +16,23 @@ def test_dashboard_page_is_served():
         assert "text/html" in response.headers["content-type"]
         assert 'id="map"' in response.text
         assert 'id="f-status"' in response.text
+        assert "Démo locale uniquement" in response.text
+
+
+def test_cors_is_limited_to_local_frontend_origins():
+    with TestClient(app) as c:
+        allowed = c.options("/tickets", headers={
+            "Origin": "http://localhost:5173",
+            "Access-Control-Request-Method": "POST",
+        })
+        rejected = c.options("/tickets", headers={
+            "Origin": "http://example.com",
+            "Access-Control-Request-Method": "POST",
+        })
+        assert allowed.status_code == 200
+        assert allowed.headers["access-control-allow-origin"] == "http://localhost:5173"
+        assert rejected.status_code == 400
+        assert "access-control-allow-origin" not in rejected.headers
 
 
 def test_flow():
@@ -24,7 +43,7 @@ def test_flow():
         env = c.get("/context/environment", params={"lat": 36.8089, "lng": 10.0972, "category": "plastique"}).json()
         assert env["zone"]["name"] == "Manouba Centre" and env["bins"]["availability"] in ("disponible", "plein", "absent")
         # hotspot (Douar Hicher) + aucun bac proche -> ticket prioritaire
-        p = {"client_uuid": "t-1", "lat": 36.8180, "lng": 10.0850, "description": "dépôt anarchique, tas énorme de gravats"}
+        p = {"client_uuid": f"t-{uuid4()}", "lat": 36.8180, "lng": 10.0850, "description": "dépôt anarchique, tas énorme de gravats"}
         r = c.post("/tickets", json=p).json()
         assert r["in_hotspot"] and r["no_bin"] and r["priority"]["score"] >= 50
         assert c.post("/tickets", json=p).json()["duplicate"] is True          # idempotence

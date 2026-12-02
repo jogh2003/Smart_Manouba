@@ -1,5 +1,9 @@
 # Scénario de démonstration locale
 
+> **Démo pédagogique uniquement.** Les profils, signalements, bacs, coordonnées et règles
+> sont fictifs ou approximatifs. Les rôles `X-Role` sont simulés et ne constituent pas une
+> authentification ; ne pas exposer l'application au réseau public.
+
 Cette application est un prototype pédagogique : les profils, signalements, bacs,
 coordonnées et règles de tri sont fictifs ou approximatifs. N'utilisez pas ces données
 comme informations municipales vérifiées.
@@ -11,7 +15,7 @@ dans un terminal depuis `backend-api` :
 
 ```powershell
 python -m app.seed
-python -m uvicorn app.main:app --reload --port 8000
+python -m uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
 ```
 
 Dans un second terminal, depuis `frontend-mobile` :
@@ -34,14 +38,20 @@ Ouvrir :
 1. Sur l'accueil, présenter les statistiques, la progression et les données de démo.
 2. Ouvrir **Tickets** et montrer le statut, la priorité et l'historique d'un signalement.
 3. Ouvrir **Carte** et activer le mode GPS seulement si l'utilisateur accepte le partage
-   de sa position. Sans GPS, la carte montre les équipements mais aucun itinéraire personnel.
+   de sa position. La géolocalisation n'est pas sollicitée tant que le contrôle GPS est
+   désactivé. Sans GPS, la carte montre les équipements mais aucun itinéraire personnel.
 4. Décrire un déchet, lancer l'analyse, puis envoyer un signalement fictif si nécessaire.
    L'action écrit dans la base SQLite locale.
 5. Ouvrir le dashboard municipal pour filtrer les signalements et faire évoluer leur statut.
+6. Dans **Carte**, utiliser « Simuler des conditions ECA (démo) » pour présenter les règles
+   de hotspot, luminosité, vitesse, accessibilité et perte réseau. Les valeurs de luminosité
+   et vitesse simulées sont identifiées comme telles dans l'interface.
 
 Le classificateur utilise l'heuristique locale tant qu'aucun modèle TFLite n'est installé.
 Les en-têtes `X-Role` du dashboard servent uniquement à la démonstration et ne constituent
 pas une authentification.
+Le serveur Vite et l'API sont liés à `127.0.0.1`, et le CORS de l'API n'autorise que les
+origines locales du frontend. Les fonds OpenStreetMap restent chargés depuis Internet.
 
 ## Vérifications
 
