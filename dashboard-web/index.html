@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Smart Manouba — Dashboard municipal</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <style>
+    :root{--green:#15803d;--ink:#102a43;--muted:#64748b;--bg:#f1f5f9;--panel:#fff;--red:#dc2626}
+    *{box-sizing:border-box} body{margin:0;font-family:Inter,system-ui,-apple-system,Segoe UI,sans-serif;background:var(--bg);color:var(--ink)}
+    header{height:68px;background:#fff;border-bottom:1px solid #dfe7ef;display:flex;align-items:center;justify-content:space-between;padding:0 24px}
+    header h1{font-size:20px;margin:0} header h1 span{color:var(--green)} header small{color:var(--muted)}
+    #banner{display:none;background:#fee2e2;color:#991b1b;padding:8px 24px;font-weight:700}
+    .kpis{display:grid;grid-template-columns:repeat(7,minmax(110px,1fr));gap:10px;padding:14px 18px}
+    .kpi{background:var(--panel);border:1px solid #e2e8f0;border-radius:12px;padding:12px}.kpi strong{display:block;font-size:25px}.kpi span{font-size:12px;color:var(--muted)}
+    .layout{display:grid;grid-template-columns:370px 1fr;gap:14px;padding:0 18px 18px;height:calc(100vh - 194px);min-height:520px}
+    .left{display:grid;grid-template-rows:auto 1fr 190px;gap:10px;min-height:0}
+    .panel{background:var(--panel);border:1px solid #e2e8f0;border-radius:12px;padding:12px;overflow:hidden}
+    .filters{display:grid;grid-template-columns:1fr 1fr;gap:8px}.filters label{font-size:11px;font-weight:700;color:var(--muted)}
+    select,input{width:100%;height:36px;border:1px solid #cbd5e1;border-radius:7px;padding:6px 8px;background:#fff}.filters .wide{grid-column:1/-1}
+    #tickets{overflow:auto}.ticket{border:1px solid #e2e8f0;border-left-width:5px;border-radius:9px;padding:9px;margin:7px 0;cursor:pointer;background:#fff}.ticket:hover{box-shadow:0 3px 10px #0001}
+    .ticket-head{display:flex;justify-content:space-between;gap:8px}.ticket-title{font-weight:800;font-size:13px}.ticket-meta{font-size:11px;color:var(--muted);margin-top:4px}.ticket-actions{display:flex;gap:6px;margin-top:8px}
+    button{border:0;border-radius:7px;padding:7px 9px;font-weight:750;cursor:pointer;background:var(--green);color:#fff}button.secondary{background:#334155}button:disabled{opacity:.45;cursor:not-allowed}
+    #map{height:100%;border-radius:12px;border:1px solid #e2e8f0}canvas{max-height:170px!important}.leaflet-container{font-family:inherit}
+    .legend{background:#fff;padding:8px;border-radius:7px;font-size:12px;box-shadow:0 1px 5px #0003}.legend i{display:inline-block;width:11px;height:11px;border-radius:50%;margin-right:5px}
+    @media(max-width:1050px){.kpis{grid-template-columns:repeat(4,1fr)}.layout{grid-template-columns:330px 1fr}.kpi:nth-last-child(-n+3){display:none}}
+  </style>
+</head>
+<body>
+<header><h1><span>●</span> Smart Manouba <small>/ Dashboard municipal</small></h1><small id="updated">Chargement…</small></header>
+<div id="banner">API injoignable — impossible de charger les données.</div>
+<section class="kpis">
+  <div class="kpi"><strong id="k-total">—</strong><span>Total signalements</span></div>
+  <div class="kpi"><strong id="k-signale">—</strong><span>Signalés</span></div>
+  <div class="kpi"><strong id="k-traitement">—</strong><span>En traitement</span></div>
+  <div class="kpi"><strong id="k-resolu">—</strong><span>Résolus</span></div>
+  <div class="kpi"><strong id="k-rate">—</strong><span>Taux de résolution</span></div>
+  <div class="kpi"><strong id="k-avg">—</strong><span>Durée moyenne</span></div>
+  <div class="kpi"><strong id="k-hot">—</strong><span>Critiques / clusters</span></div>
+</section>
+<main class="layout">
+  <aside class="left">
+    <div class="panel"><div class="filters">
+      <label>Statut<select id="f-status"><option value="">Tous</option><option value="signale">Signalé</option><option value="en_traitement">En traitement</option><option value="resolu">Résolu</option></select></label>
+      <label>Catégorie<select id="f-category"><option value="">Toutes</option></select></label>
+      <label>Zone<select id="f-zone"><option value="">Toutes</option></select></label>
+      <label>Priorité<select id="f-priority"><option value="">Toutes</option><option>critique</option><option>haute</option><option>moyenne</option><option>faible</option></select></label>
+      <label>Période<select id="f-days"><option value="">Tout</option><option value="7">7 jours</option><option value="14">14 jours</option><option value="30">30 jours</option></select></label>
+      <label class="wide"><input id="f-hot" type="checkbox" style="width:auto;height:auto;margin-right:7px">Hotspots uniquement</label>
+    </div></div>
+    <div id="tickets" class="panel"></div>
+    <div class="panel"><canvas id="chart"></canvas></div>
+  </aside>
+  <div id="map"></div>
+</main>
+<script>
+const $=s=>document.querySelector(s), API='';
+const priorityColors={critique:'#dc2626',haute:'#f97316',moyenne:'#eab308',faible:'#22c55e'};
+const map=L.map('map').setView([36.8089,10.0972],12);
+const osm=L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© OpenStreetMap'}).addTo(map);
+const layers={tickets:L.layerGroup().addTo(map),hotspots:L.layerGroup().addTo(map),bins:L.layerGroup().addTo(map)};
+L.control.layers(null,{'Signalements':layers.tickets,'Clusters / zones sensibles':layers.hotspots,'Bacs':layers.bins},{position:'topright',collapsed:true}).addTo(map);
+const legend=L.control({position:'bottomleft'});legend.onAdd=()=>{let d=L.DomUtil.create('div','legend');d.innerHTML='<b>Priorité</b><br><i style="background:#dc2626"></i>Critique<br><i style="background:#f97316"></i>Haute<br><i style="background:#eab308"></i>Moyenne<br><i style="background:#22c55e"></i>Faible<br><i style="background:#fff;border:2px solid #64748b"></i>Résolu';return d};legend.addTo(map);
+let allTickets=[], zones=[], bins=[], ticketsLayer=L.markerClusterGroup?null:null;
+async function get(path){const r=await fetch(API+path);if(!r.ok)throw Error(r.status);return r.json()}
+function esc(v){return String(v??'').replace(/[&<>'"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;',"'":'&#39;','"':'&quot;'}[c]))}
+function statusLabel(s){return {signale:'Signalé',en_traitement:'En traitement',resolu:'Résolu'}[s]||s}
+function priorityLabel(t){return t.priority?.label||'faible'}
+async function statusUpdate(id,status){
+  try{const r=await fetch(`${API}/tickets/${id}/status`,{method:'PATCH',headers:{'Content-Type':'application/json','X-Role':'admin_municipal','X-User-Id':'u-admin-1'},body:JSON.stringify({status,note:'Action depuis le dashboard'})});if(!r.ok){const e=await r.json();throw Error(e.detail||r.status)};await refresh()}catch(e){alert('Modification impossible : '+e.message)}
+}
+function popup(t){const next=t.status==='signale'?'en_traitement':t.status==='en_traitement'?'resolu':null;return `<b>#${t.id} — ${esc(t.description||t.category)}</b><br><b>${esc(t.zone||'Zone')}</b> · ${esc(statusLabel(t.status))}<br>Priorité ${esc(priorityLabel(t))} (${t.priority?.score||0}/100)<br>${t.created_offline?'📴 Créé hors ligne<br>':''}${next?`<button onclick="statusUpdate(${t.id},'${next}')">${next==='en_traitement'?'Prendre en charge':'Marquer résolu'}</button>`:'Ticket résolu'}`}
+function action(t){const next=t.status==='signale'?'en_traitement':t.status==='en_traitement'?'resolu':null;return next?`<button ${next==='resolu'?'class="secondary"':''} onclick="event.stopPropagation();statusUpdate(${t.id},'${next}')">${next==='en_traitement'?'Prendre en charge':'Marquer résolu'}</button>`:''}
+function render(){
+  const status=$('#f-status').value,cat=$('#f-category').value,zone=$('#f-zone').value,prio=$('#f-priority').value,days=$('#f-days').value,hot=$('#f-hot').checked;
+  const cutoff=days?new Date(Date.now()-Number(days)*864e5):null;
+  const rows=allTickets.filter(t=>(!status||t.status===status)&&(!cat||t.category===cat)&&(!zone||String(t.zone_id)==zone)&&(!prio||priorityLabel(t)==prio)&&(!hot||t.in_hotspot)&&(!cutoff||new Date(t.created_at)>=cutoff));
+  $('#tickets').innerHTML=rows.length?rows.map(t=>{const c=t.status==='resolu'?'#64748b':(priorityColors[priorityLabel(t)]||'#64748b');return `<article class="ticket" style="border-left-color:${c}" onclick="centerTicket(${t.id})"><div class="ticket-head"><div><div class="ticket-title">#${t.id} · ${esc(t.category_label||t.category)}</div><div class="ticket-meta">${esc(t.zone||'—')} · ${esc(statusLabel(t.status))} · ${esc(priorityLabel(t))} (${t.priority?.score||0})</div></div><span>${t.created_offline?'📴':''}</span></div><div class="ticket-actions">${action(t)}</div></article>`}).join(''):`<p style="color:#64748b">Aucun signalement.</p>`;
+  layers.tickets.clearLayers();
+  rows.forEach(t=>{const resolved=t.status==='resolu';const pr=priorityLabel(t);const r=resolved?9:7+Math.max(0,t.priority?.score||0)/11;const c=resolved?'#fff':(priorityColors[pr]||'#64748b');L.circleMarker([t.lat,t.lng],{radius:r,color:resolved?'#64748b':'#fff',weight:resolved?2:1,fillColor:c,fillOpacity:.95}).bindPopup(popup(t)).addTo(layers.tickets)});
+}
+window.centerTicket=id=>{const t=allTickets.find(x=>x.id===id);if(t){map.setView([t.lat,t.lng],16)}};
+async function refresh(){try{
+  const [k,t,z,b,h]=await Promise.all([get('/stats/kpis'),get('/tickets'),get('/zones'),get('/bins'),get('/stats/hotspots')]);
+  allTickets=t;zones=z;bins=b;$('#banner').style.display='none';$('#updated').textContent='Mis à jour '+new Date().toLocaleTimeString('fr-FR');
+  $('#k-total').textContent=k.total;$('#k-signale').textContent=k.by_status.signale||0;$('#k-traitement').textContent=k.by_status.en_traitement||0;$('#k-resolu').textContent=k.by_status.resolu||0;$('#k-rate').textContent=k.resolution_rate_pct+' %';$('#k-avg').textContent=k.avg_resolution_hours==null?'—':k.avg_resolution_hours+' h';$('#k-hot').textContent=(k.critical_open||0)+' / '+(k.hotspot_clusters||0);
+  if(!$('#f-zone').options.length>1)return;
+  render();renderMap(z,b,h);drawChart(k.evolution);
+}catch(e){$('#banner').style.display='block';$('#updated').textContent='API injoignable'} }
+function renderMap(z,b,h){
+  const zz=z||zones,bb=b||bins,hh=h||{clusters:[],hotspot_zones:[]};
+  layers.hotspots.clearLayers(); layers.bins.clearLayers();
+  hh.clusters.forEach(c=>L.circle([c.center.lat,c.center.lng],{radius:c.radius_m||150,color:'#dc2626',weight:2,fillColor:'#dc2626',fillOpacity:.22}).bindTooltip(`${c.count} tickets · ${esc(c.zone||'')}`).addTo(layers.hotspots));
+  zz.filter(x=>x.is_hotspot).forEach(x=>L.circle([x.center.lat,x.center.lng],{radius:x.radius_m||900,color:'#ef4444',weight:2,dashArray:'7 7',fillOpacity:.06}).bindTooltip(x.name+' — zone sensible').addTo(layers.hotspots));
+  bb.forEach(x=>{let color=x.status==='plein'?'#f97316':x.status==='hors_service'?'#dc2626':'#22c55e';L.circleMarker([x.lat,x.lng],{radius:6,color:'#fff',weight:1,fillColor:color,fillOpacity:1}).bindTooltip(`${esc(x.name)} — ${esc(x.status)} (${x.fill_level||0}%)`).addTo(layers.bins)});
+}
+function drawChart(data){const c=$('#chart'),ctx=c.getContext('2d');const dpr=window.devicePixelRatio||1,w=c.clientWidth,h=c.clientHeight;c.width=w*dpr;c.height=h*dpr;ctx.scale(dpr,dpr);ctx.clearRect(0,0,w,h);ctx.fillStyle='#64748b';ctx.font='12px system-ui';ctx.fillText('Évolution sur 14 jours',8,16);if(!data)return;const pad=25,pw=w-pad*2,ph=h-42,max=Math.max(1,...data.flatMap(x=>[x.created,x.resolved]));ctx.strokeStyle='#e2e8f0';for(let i=0;i<5;i++){let y=30+i*(ph/4);ctx.beginPath();ctx.moveTo(pad,y);ctx.lineTo(w-8,y);ctx.stroke()}[['created','#2563eb'],['resolved','#16a34a']].forEach((pair,li)=>{ctx.strokeStyle=pair[1];ctx.lineWidth=2;ctx.beginPath();data.forEach((x,i)=>{let xx=pad+i*pw/(data.length-1),yy=30+ph-x[pair[0]]/max*ph;if(i)ctx.lineTo(xx,yy);else ctx.moveTo(xx,yy)});ctx.stroke();ctx.fillStyle=pair[1];ctx.fillText(li?'Résolus':'Créés',w-(li?58:105),16)});
+}
+async function initFilters(){
+  try{const[z,b]=await Promise.all([get('/zones'),get('/bins')]);zones=z;bins=b;
+    $('#f-zone').insertAdjacentHTML('beforeend',z.map(x=>`<option value="${x.id}">${esc(x.name)}</option>`).join(''));
+    $('#f-category').insertAdjacentHTML('beforeend',[...new Set(allTickets.map(t=>t.category))].sort().map(x=>`<option value="${esc(x)}">${esc(x)}</option>`).join(''));
+  }catch(e){}}
+
+document.querySelectorAll('.filters select,.filters input').forEach(el=>el.addEventListener('change',render));
+async function boot(){await refresh();await initFilters();await refresh();setInterval(refresh,10000);window.addEventListener('resize',()=>{if(allTickets.length)refresh()})}
+boot();
+</script>
+</body>
+</html>

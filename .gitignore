@@ -1,0 +1,26 @@
+# Local configuration and secrets
+.env
+.env.*
+!.env.example
+
+# Dependencies and generated frontend output
+node_modules/
+dist/
+
+# Python environments, bytecode, and test caches
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# Local databases, uploads, and runtime logs
+*.db
+*.sqlite
+*.sqlite3
+backend-api/uploads/
+*.log
+
+# OS/editor-generated files
+.DS_Store
+Thumbs.db

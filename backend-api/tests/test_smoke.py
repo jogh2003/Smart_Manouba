@@ -1,0 +1,50 @@
+import os
+os.environ["SMART_MANOUBA_DB"] = "sqlite:///./test_smoke.db"
+from fastapi.testclient import TestClient
+from app.main import app
+from app.seed import seed
+
+STAFF = {"X-Role": "agent_collecte", "X-User-Id": "u-agent-1"}
+
+
+def test_dashboard_page_is_served():
+    with TestClient(app) as c:
+        response = c.get("/dashboard/")
+        assert response.status_code == 200
+        assert "text/html" in response.headers["content-type"]
+        assert 'id="map"' in response.text
+        assert 'id="f-status"' in response.text
+
+
+def test_flow():
+    with TestClient(app) as c:
+        assert c.get("/health").json()["status"] == "ok"
+        z = c.get("/zones").json()
+        assert len(z) >= 5 and any(x["is_hotspot"] for x in z)
+        env = c.get("/context/environment", params={"lat": 36.8089, "lng": 10.0972, "category": "plastique"}).json()
+        assert env["zone"]["name"] == "Manouba Centre" and env["bins"]["availability"] in ("disponible", "plein", "absent")
+        # hotspot (Douar Hicher) + aucun bac proche -> ticket prioritaire
+        p = {"client_uuid": "t-1", "lat": 36.8180, "lng": 10.0850, "description": "dépôt anarchique, tas énorme de gravats"}
+        r = c.post("/tickets", json=p).json()
+        assert r["in_hotspot"] and r["no_bin"] and r["priority"]["score"] >= 50
+        assert c.post("/tickets", json=p).json()["duplicate"] is True          # idempotence
+        tid = r["id"]
+        assert c.patch(f"/tickets/{tid}/status", json={"status": "resolu"}, headers=STAFF).status_code == 409
+        assert c.patch(f"/tickets/{tid}/status", json={"status": "en_traitement"}, headers=STAFF).status_code == 200
+        assert c.patch(f"/tickets/{tid}/status", json={"status": "resolu"}).status_code == 403
+        assert c.patch(f"/tickets/{tid}/status", json={"status": "resolu"}, headers=STAFF).json()["status"] == "resolu"
+        s = c.post("/tickets/sync", json={"items": [{"client_uuid": "off-1", "lat": 36.809, "lng": 10.097, "description": "bouteilles"}]}).json()
+        assert s["synced"] == 1
+        k = c.get("/stats/kpis").json()
+        assert k["total"] >= 16 and "evolution" in k
+        ai = c.post("/classify", data={"text": "vieille bouteille", "force_confidence": "0.55"}).json()
+        assert ai["needs_user_validation"] and len(ai["top2"]) == 2
+        assert c.get("/stats/hotspots").json()["clusters"]
+
+        seed()
+        enriched_total = c.get("/stats/kpis").json()["total"]
+        assert enriched_total >= 52
+        assert len(c.get("/bins").json()) >= 24
+        assert c.get("/users/u-citoyen-1").json()["reports_count"] >= 14
+        seed()
+        assert c.get("/stats/kpis").json()["total"] == enriched_total
