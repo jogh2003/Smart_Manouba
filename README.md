@@ -28,9 +28,11 @@ permet de présenter les scénarios de zone, luminosité et vitesse ; ces valeur
 pas de capteurs de luminosité du navigateur. La géolocalisation réelle reste désactivée tant
 que l'utilisateur n'active pas explicitement son contrôle.
 
-La classification reste heuristique tant qu'un modèle TFLite compatible et ses dépendances
-ne sont pas installés. Aucun modèle entraîné ni jeu de données sous licence n'est fourni dans
-ce dépôt ; l'interface indique le moteur effectivement utilisé.
+La classification reste heuristique tant qu'un modèle TFLite compatible n'a pas été entraîné
+et installé. L'onglet « Photos IA » permet de constituer localement un jeu d'images annotées
+pour les 11 catégories. Les fichiers collectés sont privés à la machine et exclus de Git.
+Un modèle ne sera fiable qu'après collecte, contrôle des étiquettes et évaluation sur des
+images distinctes de celles utilisées pour l'entraînement.
 
 ## Démonstration locale
 

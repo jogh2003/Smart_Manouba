@@ -67,6 +67,21 @@ test('ticket list renders a report and its history', () => {
   assert.match(html, /Signalement fictif/)
 })
 
+test('AI image collection view explains consent and renders annotated categories', () => {
+  const html = renderToStaticMarkup(React.createElement(views.DatasetCollectionView, {
+    stats: { total: 4, categories: [{ code: 'plastique', label: 'Plastique', count: 4 }] },
+    loading: false,
+    busy: false,
+    error: '',
+    onCollect: async () => ({ added: 1, duplicates: 0, total: 5 }),
+  }))
+
+  assert.match(html, /Collecte des images IA/)
+  assert.match(html, /droit d’utiliser ces images/)
+  assert.match(html, /informations privées/)
+  assert.match(html, /Plastique · 4 image/)
+})
+
 test('municipal dashboard is present and its inline JavaScript parses', async () => {
   const file = new URL('../../dashboard-web/index.html', import.meta.url)
   const html = await readFile(file, 'utf8')

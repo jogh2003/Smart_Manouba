@@ -4,8 +4,13 @@ Doc interactive : http://localhost:8000/docs
 Auth de démo : en-têtes X-User-Id / X-Role (suffisant pour la soutenance, à remplacer par JWT en production).
 """
 import base64
+from hashlib import sha256
 from contextlib import asynccontextmanager
+from io import BytesIO
+import json
+import re
 import sys
+from threading import Lock
 import uuid
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -14,6 +19,7 @@ from typing import Optional
 from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, Query, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
+from PIL import Image, ImageOps, UnidentifiedImageError
 from sqlalchemy.orm import Session
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -30,6 +36,11 @@ from .services.priority import compute_priority
 
 UPLOADS = Path(__file__).resolve().parents[1] / "uploads"
 UPLOADS.mkdir(exist_ok=True)
+DATASET_ROOT = ROOT / "ai-service" / "training-data"
+DATASET_MANIFEST = "manifest.jsonl"
+MAX_DATASET_UPLOAD_BYTES = 8 * 1024 * 1024
+MAX_DATASET_IMAGE_PIXELS = 25_000_000
+dataset_lock = Lock()
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
@@ -149,6 +160,130 @@ def rules(zone_id: int, db: Session = Depends(get_db)):
 def bins(db: Session = Depends(get_db)):
     return [{"id": b.id, "zone_id": b.zone_id, "name": b.name, "lat": b.lat, "lng": b.lng, "status": b.status,
              "fill_level": b.fill_level, "accepted_categories": b.accepted_categories} for b in db.query(Bin).all()]
+
+
+def _dataset_records() -> list[dict]:
+    manifest = DATASET_ROOT / DATASET_MANIFEST
+    if not manifest.exists():
+        return []
+    records = []
+    with manifest.open(encoding="utf-8") as file:
+        for line_number, line in enumerate(file, start=1):
+            try:
+                record = json.loads(line)
+            except json.JSONDecodeError as exc:
+                raise HTTPException(500, f"Manifeste de collecte invalide à la ligne {line_number}") from exc
+            if (
+                not isinstance(record, dict)
+                or record.get("category") not in CATEGORIES
+                or not isinstance(record.get("image_id"), str)
+                or not re.fullmatch(r"[0-9a-f]{32}", record["image_id"])
+                or not isinstance(record.get("sha256"), str)
+                or not re.fullmatch(r"[0-9a-f]{64}", record["sha256"])
+            ):
+                raise HTTPException(500, f"Enregistrement de collecte invalide à la ligne {line_number}")
+            records.append(record)
+    return records
+
+
+def _dataset_counts(records: list[dict]) -> dict[str, int]:
+    counts = {code: 0 for code in CATEGORIES}
+    for record in records:
+        image_path = DATASET_ROOT / record["category"] / f'{record["image_id"]}.jpg'
+        if image_path.is_file():
+            counts[record["category"]] += 1
+    return counts
+
+
+@app.get("/dataset/stats")
+def dataset_stats():
+    with dataset_lock:
+        records = _dataset_records()
+        counts = _dataset_counts(records)
+    return {
+        "total": sum(counts.values()),
+        "categories": [
+            {"code": code, "label": label, "count": counts[code]}
+            for code, (label, _) in CATEGORIES.items()
+        ],
+    }
+
+
+@app.post("/dataset/images", status_code=201)
+async def collect_dataset_image(
+    category: str = Form(...),
+    usage_confirmed: bool = Form(False),
+    privacy_confirmed: bool = Form(False),
+    image: UploadFile = File(...),
+):
+    if category not in CATEGORIES:
+        raise HTTPException(422, "Catégorie de collecte inconnue")
+    if not usage_confirmed or not privacy_confirmed:
+        raise HTTPException(400, "Confirmez les droits d'utilisation et l'absence de données personnelles")
+
+    content = await image.read(MAX_DATASET_UPLOAD_BYTES + 1)
+    if not content:
+        raise HTTPException(400, "Image vide")
+    if len(content) > MAX_DATASET_UPLOAD_BYTES:
+        raise HTTPException(413, "Image trop volumineuse (maximum 8 Mo)")
+
+    try:
+        with Image.open(BytesIO(content)) as source:
+            if source.format not in ("JPEG", "PNG", "WEBP"):
+                raise HTTPException(415, "Formats acceptés : JPEG, PNG ou WEBP")
+            if source.width * source.height > MAX_DATASET_IMAGE_PIXELS:
+                raise HTTPException(413, "Dimensions d'image trop grandes")
+            source.load()
+            clean_image = ImageOps.exif_transpose(source).convert("RGB")
+            clean_image.thumbnail((1024, 1024), Image.Resampling.LANCZOS)
+            clean_image.info.clear()
+            output = BytesIO()
+            clean_image.save(output, format="JPEG", quality=90, optimize=True)
+    except (UnidentifiedImageError, OSError, Image.DecompressionBombError) as exc:
+        raise HTTPException(422, "Fichier image illisible") from exc
+
+    sanitized_image = output.getvalue()
+    digest = sha256(sanitized_image).hexdigest()
+    with dataset_lock:
+        records = _dataset_records()
+        existing = next((record for record in records if record["sha256"] == digest), None)
+        if existing:
+            if existing["category"] != category:
+                raise HTTPException(409, "Cette image existe déjà avec une autre catégorie")
+            return {
+                "duplicate": True,
+                "image_id": existing["image_id"],
+                "category": category,
+                "total": sum(_dataset_counts(records).values()),
+            }
+
+        image_id = uuid.uuid4().hex
+        image_dir = DATASET_ROOT / category
+        image_dir.mkdir(parents=True, exist_ok=True)
+        image_path = image_dir / f"{image_id}.jpg"
+        image_path.write_bytes(sanitized_image)
+        record = {
+            "image_id": image_id,
+            "category": category,
+            "sha256": digest,
+            "collected_at": now().isoformat(),
+            "usage_confirmed": True,
+            "privacy_confirmed": True,
+        }
+        try:
+            with (DATASET_ROOT / DATASET_MANIFEST).open("a", encoding="utf-8") as manifest:
+                manifest.write(json.dumps(record, ensure_ascii=False) + "\n")
+        except OSError:
+            image_path.unlink(missing_ok=True)
+            raise
+
+        counts = _dataset_counts([*records, record])
+    return {
+        "duplicate": False,
+        "image_id": image_id,
+        "category": category,
+        "total": sum(counts.values()),
+    }
 
 
 @app.patch("/bins/{bin_id}")

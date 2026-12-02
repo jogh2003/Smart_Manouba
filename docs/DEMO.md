@@ -46,8 +46,15 @@ Ouvrir :
 6. Dans **Carte**, utiliser « Simuler des conditions ECA (démo) » pour présenter les règles
    de hotspot, luminosité, vitesse, accessibilité et perte réseau. Les valeurs de luminosité
    et vitesse simulées sont identifiées comme telles dans l'interface.
+7. Utiliser **Photos IA** pour ajouter des images d'entraînement : choisir une seule catégorie,
+   sélectionner une ou plusieurs photos, puis confirmer les droits d'utilisation et l'absence
+   de données personnelles. Le serveur local retire les métadonnées EXIF, convertit les images
+   en JPEG et détecte les doublons. Les originaux ne sont pas envoyés vers GitHub.
 
-Le classificateur utilise l'heuristique locale tant qu'aucun modèle TFLite n'est installé.
+Le classificateur utilise l'heuristique locale tant qu'aucun modèle TFLite entraîné n'est installé.
+La collecte ne crée pas automatiquement le modèle : les étiquettes doivent être contrôlées,
+les 11 catégories suffisamment représentées et les performances évaluées sur des images
+indépendantes avant tout remplacement de l'heuristique.
 Les en-têtes `X-Role` du dashboard servent uniquement à la démonstration et ne constituent
 pas une authentification.
 Le serveur Vite et l'API sont liés à `127.0.0.1`, et le CORS de l'API n'autorise que les

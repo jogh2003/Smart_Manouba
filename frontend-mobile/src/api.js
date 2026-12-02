@@ -1,8 +1,21 @@
 const BASE = import.meta.env.VITE_API_URL || 'http://localhost:8000'
-const j = async (p, o) => { const r = await fetch(BASE + p, o); if (!r.ok) throw new Error(r.status); return r.json() }
+const j = async (p, o) => {
+  const response = await fetch(BASE + p, o)
+  if (!response.ok) {
+    let message = `Erreur HTTP ${response.status}`
+    if (response.headers.get('content-type')?.includes('application/json')) {
+      const body = await response.json()
+      if (typeof body?.detail === 'string') message = body.detail
+    }
+    throw new Error(message)
+  }
+  return response.json()
+}
 const post = (p, b) => j(p, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(b) })
 export const api = {
   health: () => j('/health'),
+  datasetStats: () => j('/dataset/stats'),
+  collectDatasetImage: (formData) => j('/dataset/images', { method: 'POST', body: formData }),
   zones: () => j('/zones'), bins: () => j('/bins'), rules: (id) => j('/rules?zone_id=' + id),
   env: (lat, lng, category) => j(`/context/environment?lat=${lat}&lng=${lng}${category ? `&category=${category}` : ''}`),
   classify: (fd) => j('/classify', { method: 'POST', body: fd }),

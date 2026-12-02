@@ -1,5 +1,8 @@
 import os
+from io import BytesIO
 from uuid import uuid4
+
+from PIL import Image
 
 os.environ["SMART_MANOUBA_DB"] = "sqlite:///./test_smoke.db"
 from fastapi.testclient import TestClient
@@ -33,6 +36,66 @@ def test_cors_is_limited_to_local_frontend_origins():
         assert allowed.headers["access-control-allow-origin"] == "http://localhost:5173"
         assert rejected.status_code == 400
         assert "access-control-allow-origin" not in rejected.headers
+
+
+def test_dataset_collection_checks_permission_deduplicates_and_tracks_counts(tmp_path, monkeypatch):
+    from app import main as main_module
+
+    monkeypatch.setattr(main_module, "DATASET_ROOT", tmp_path / "training-data")
+    image = BytesIO()
+    Image.new("RGB", (32, 24), color=(30, 120, 80)).save(image, format="JPEG")
+    image_bytes = image.getvalue()
+    upload = {"image": ("sample.jpg", image_bytes, "image/jpeg")}
+
+    with TestClient(app) as c:
+        invalid_image = c.post(
+            "/dataset/images",
+            data={"category": "plastique", "usage_confirmed": "true", "privacy_confirmed": "true"},
+            files={"image": ("broken.jpg", b"not an image", "image/jpeg")},
+        )
+        unknown_category = c.post(
+            "/dataset/images",
+            data={"category": "unknown", "usage_confirmed": "true", "privacy_confirmed": "true"},
+            files=upload,
+        )
+        rejected = c.post(
+            "/dataset/images",
+            data={"category": "plastique", "usage_confirmed": "false", "privacy_confirmed": "true"},
+            files=upload,
+        )
+        assert invalid_image.status_code == 422
+        assert unknown_category.status_code == 422
+        assert rejected.status_code == 400
+
+        collected = c.post(
+            "/dataset/images",
+            data={"category": "plastique", "usage_confirmed": "true", "privacy_confirmed": "true"},
+            files=upload,
+        )
+        assert collected.status_code == 201
+        image_id = collected.json()["image_id"]
+        saved = tmp_path / "training-data" / "plastique" / f"{image_id}.jpg"
+        assert saved.is_file()
+        with Image.open(saved) as stored:
+            assert stored.format == "JPEG"
+            assert stored.size == (32, 24)
+
+        duplicate = c.post(
+            "/dataset/images",
+            data={"category": "plastique", "usage_confirmed": "true", "privacy_confirmed": "true"},
+            files=upload,
+        )
+        conflict = c.post(
+            "/dataset/images",
+            data={"category": "verre", "usage_confirmed": "true", "privacy_confirmed": "true"},
+            files=upload,
+        )
+        stats = c.get("/dataset/stats").json()
+
+        assert duplicate.status_code == 201 and duplicate.json()["duplicate"] is True
+        assert conflict.status_code == 409
+        assert stats["total"] == 1
+        assert next(item["count"] for item in stats["categories"] if item["code"] == "plastique") == 1
 
 
 def test_flow():

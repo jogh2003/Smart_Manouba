@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 
 export function DashboardView({ kpis, openMap, profile }) {
   const status = kpis?.by_status || {}
@@ -43,5 +43,86 @@ export function ProfileView({ profile, onSort }) {
     <div className="profile-stat"><div><b>{profile?.sorts_count || 0}</b><span>Tris validés</span></div><div><b>{profile?.reports_count || 0}</b><span>Signalements</span></div></div>
     <button className="sort-btn" disabled={busy} onClick={sort}>♻️ J’ai trié</button>
     <section className="panel"><h3>Progression</h3><Progress value={profile?.sorts_count || 0}/><p>10 tris : intermédiaire · 30 tris : expert</p></section>
+  </div>
+}
+
+export function DatasetCollectionView({ stats, loading, busy, error, onCollect }) {
+  const [category, setCategory] = useState('')
+  const [files, setFiles] = useState([])
+  const [usageConfirmed, setUsageConfirmed] = useState(false)
+  const [privacyConfirmed, setPrivacyConfirmed] = useState(false)
+  const [notice, setNotice] = useState('')
+  const fileInput = useRef(null)
+  const categories = stats?.categories || []
+
+  useEffect(() => {
+    if (!category && categories.length) setCategory(categories[0].code)
+  }, [category, categories])
+
+  async function submit(event) {
+    event.preventDefault()
+    if (!files.length || !category || !usageConfirmed || !privacyConfirmed) {
+      setNotice('Choisissez une catégorie, des photos et confirmez les deux points de contrôle.')
+      return
+    }
+    if (files.length > 20) {
+      setNotice('Sélectionnez au maximum 20 photos par lot.')
+      return
+    }
+    try {
+      const result = await onCollect(files, category, usageConfirmed, privacyConfirmed)
+      const added = `${result.added} image(s) enregistrée(s)`
+      const duplicate = result.duplicates ? `, ${result.duplicates} doublon(s) ignoré(s)` : ''
+      setNotice(`${added}${duplicate} · total local : ${result.total}`)
+      setFiles([])
+      setUsageConfirmed(false)
+      setPrivacyConfirmed(false)
+      if (fileInput.current) fileInput.current.value = ''
+    } catch (error) {
+      setNotice(error.message || 'Échec de l’enregistrement des images.')
+    }
+  }
+
+  return <div className="view-stack collection-view">
+    <div className="view-title"><h2>Collecte des images IA</h2></div>
+    <section className="panel collection-intro">
+      <strong>Contribution locale au jeu d’entraînement</strong>
+      <p>Les images restent sur cette machine. Chaque photo doit montrer clairement un seul déchet correspondant à la catégorie choisie.</p>
+      <small>N’ajoutez pas de visages, plaques, adresses ou images sans autorisation. Les images et leurs métadonnées EXIF ne sont pas publiées dans GitHub.</small>
+    </section>
+    <form className="panel collection-form" onSubmit={submit}>
+      <label>Catégorie à annoter
+        <select value={category} onChange={(event) => setCategory(event.target.value)} disabled={loading || !categories.length} required>
+          {categories.map((item) => <option key={item.code} value={item.code}>{item.label} · {item.count} image(s)</option>)}
+        </select>
+      </label>
+      <label>Photos (JPEG, PNG ou WEBP, 8 Mo maximum par image)
+        <input ref={fileInput} type="file" accept="image/jpeg,image/png,image/webp" multiple onChange={(event) => setFiles(Array.from(event.target.files || []))} />
+      </label>
+      <p className="collection-selection">{files.length ? `${files.length} photo(s) sélectionnée(s)` : 'Aucune photo sélectionnée'}</p>
+      <label className="collection-check">
+        <input type="checkbox" checked={usageConfirmed} onChange={(event) => setUsageConfirmed(event.target.checked)} />
+        J’ai le droit d’utiliser ces images pour entraîner ce modèle.
+      </label>
+      <label className="collection-check">
+        <input type="checkbox" checked={privacyConfirmed} onChange={(event) => setPrivacyConfirmed(event.target.checked)} />
+        Les images ne contiennent pas de personnes identifiables ni d’informations privées.
+      </label>
+      <button className="sort-btn" type="submit" disabled={busy || loading || !files.length}>
+        {busy ? 'Enregistrement local…' : `Ajouter ${files.length || ''} image(s)`}
+      </button>
+      {notice && <p className="collection-notice" role="status">{notice}</p>}
+      {error && <p className="collection-error" role="alert">{error}</p>}
+    </form>
+    <section className="panel collection-progress">
+      <h3>État du jeu de données</h3>
+      {loading && <p>Chargement des statistiques…</p>}
+      {stats && <>
+        <p><strong>{stats.total}</strong> image(s) locale(s), répartie(s) par catégorie :</p>
+        <div className="collection-counts">{categories.map((item) => <div key={item.code}>
+          <span>{item.label}</span><b>{item.count}</b>
+        </div>)}</div>
+      </>}
+    </section>
   </div>
 }

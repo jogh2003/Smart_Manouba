@@ -21,6 +21,9 @@ __pycache__/
 backend-api/uploads/
 *.log
 
+# Local AI training images and annotation manifest
+ai-service/training-data/
+
 # OS/editor-generated files
 .DS_Store
 Thumbs.db

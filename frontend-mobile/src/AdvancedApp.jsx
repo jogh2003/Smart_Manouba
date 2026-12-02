@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import MapView from './MapView.jsx'
-import { DashboardView, TicketsView, ProfileView } from './Views.jsx'
+import { DashboardView, DatasetCollectionView, TicketsView, ProfileView } from './Views.jsx'
 import { api, FALLBACK_ZONES, fileToB64, localClassify } from './api'
 import { watchPosition, nearestCompatibleBin } from './gps'
 import { derive, initState, RULES, step, undoRule } from './eca'
@@ -40,6 +40,10 @@ export default function AdvancedApp() {
   const [demoLux, setDemoLux] = useState(0)
   const [demoSpeed, setDemoSpeed] = useState(0)
   const [ruleLog, setRuleLog] = useState([])
+  const [datasetStats, setDatasetStats] = useState(null)
+  const [datasetLoading, setDatasetLoading] = useState(false)
+  const [datasetBusy, setDatasetBusy] = useState(false)
+  const [datasetError, setDatasetError] = useState('')
 
   const engine = useRef(initState())
   const contextRef = useRef(null)
@@ -55,6 +59,21 @@ export default function AdvancedApp() {
     if (profileResult.status === 'fulfilled') setProfile(profileResult.value)
     if (kpisResult.status === 'fulfilled') setKpis(kpisResult.value)
     if (ticketsResult.status === 'fulfilled') setTickets(ticketsResult.value)
+  }
+
+  async function refreshDatasetStats() {
+    setDatasetLoading(true)
+    setDatasetError('')
+    try {
+      const stats = await api.datasetStats()
+      setDatasetStats(stats)
+      return stats
+    } catch {
+      setDatasetError('Statistiques de collecte indisponibles · vérifiez que l’API locale fonctionne.')
+      return null
+    } finally {
+      setDatasetLoading(false)
+    }
   }
 
   useEffect(() => {
@@ -90,6 +109,10 @@ export default function AdvancedApp() {
       window.removeEventListener('offline', off)
     }
   }, [])
+
+  useEffect(() => {
+    if (view === 'collection') refreshDatasetStats()
+  }, [view])
 
   useEffect(() => {
     if (!realGps) {
@@ -188,7 +211,13 @@ export default function AdvancedApp() {
   const activeRules = Object.keys(RULES).filter((id) => engine.current[id].active && !engine.current[id].dismissed)
   const ui = derive(Object.fromEntries(activeRules.map((id) => [id, true])), context)
   const nearest = position ? nearestCompatibleBin(position, bins, effectiveCategory) : null
-  const nav = [['dashboard', '🏠', 'Accueil'], ['map', '🗺️', 'Carte'], ['tickets', '📋', 'Tickets'], ['profile', '👤', 'Profil']]
+  const nav = [
+    ['dashboard', '🏠', 'Accueil'],
+    ['map', '🗺️', 'Carte'],
+    ['tickets', '📋', 'Tickets'],
+    ['profile', '👤', 'Profil'],
+    ['collection', '📸', 'Photos IA'],
+  ]
 
   async function analyse() {
     const formData = new FormData()
@@ -267,6 +296,37 @@ export default function AdvancedApp() {
     }
   }
 
+  async function uploadDatasetImages(files, selectedCategory, usageConfirmed, privacyConfirmed) {
+    setDatasetBusy(true)
+    let added = 0
+    let duplicates = 0
+    let total = datasetStats?.total || 0
+    try {
+      for (const image of files) {
+        const formData = new FormData()
+        formData.append('category', selectedCategory)
+        formData.append('usage_confirmed', String(usageConfirmed))
+        formData.append('privacy_confirmed', String(privacyConfirmed))
+        formData.append('image', image)
+        const response = await api.collectDatasetImage(formData)
+        total = response.total
+        if (response.duplicate) duplicates += 1
+        else added += 1
+      }
+      await refreshDatasetStats()
+      return { added, duplicates, total }
+    } catch (error) {
+      await refreshDatasetStats()
+      const completed = added + duplicates
+      if (completed) {
+        throw new Error(`${completed} image(s) traitée(s) avant l’erreur : ${error.message}`)
+      }
+      throw error
+    } finally {
+      setDatasetBusy(false)
+    }
+  }
+
   function dismissRule(id) {
     engine.current = undoRule(engine.current, id)
     setRuleLog((current) => [...current])
@@ -296,6 +356,13 @@ export default function AdvancedApp() {
       {view === 'dashboard' && <DashboardView kpis={kpis} profile={profile} openMap={() => setView('map')} />}
       {view === 'tickets' && <TicketsView tickets={tickets} onRefresh={refreshAll} />}
       {view === 'profile' && <ProfileView profile={profile} onSort={registerSort} />}
+      {view === 'collection' && <DatasetCollectionView
+        stats={datasetStats}
+        loading={datasetLoading}
+        busy={datasetBusy}
+        error={datasetError}
+        onCollect={uploadDatasetImages}
+      />}
       {view === 'map' && <>
         <section className="gps-panel">
           <label className="gps-toggle">
