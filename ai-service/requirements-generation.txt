@@ -1,0 +1,7 @@
+# Optional local text-to-image generation (uses CUDA when available).
+diffusers==0.31.0
+transformers==4.44.2
+accelerate==0.34.2
+safetensors>=0.4
+hf_xet>=1.1.0
+torch>=2.1,<2.3

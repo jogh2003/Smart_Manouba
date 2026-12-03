@@ -60,6 +60,13 @@ pas une authentification.
 Le serveur Vite et l'API sont liés à `127.0.0.1`, et le CORS de l'API n'autorise que les
 origines locales du frontend. Les fonds OpenStreetMap restent chargés depuis Internet.
 
+## Entraînement IA optionnel
+
+Le [README](../README.md) décrit le pipeline d'entraînement et les commandes de génération
+locale. Les images Diffusers sont stockées séparément des photos réelles et ne servent jamais
+à l'évaluation. La génération CPU peut être très lente ; le poste de démonstration ne contient
+pas encore de corpus d'images ni de modèle entraîné.
+
 ## Vérifications
 
 - Backend : `python -m pytest -q tests` (depuis `backend-api`).

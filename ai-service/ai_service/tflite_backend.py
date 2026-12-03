@@ -45,7 +45,9 @@ def classify(image_bytes: Optional[bytes], text: str = "", volume_hint: Optional
     from PIL import Image
     it = _get()
     inp, out = it.get_input_details()[0], it.get_output_details()[0]
-    img = Image.open(io.BytesIO(image_bytes)).convert("RGB").resize((224, 224))
+    img = Image.open(io.BytesIO(image_bytes)).convert("RGB").resize(
+        (224, 224), Image.Resampling.BILINEAR
+    )
     x = np.asarray(img, dtype=np.float32)[None] / 127.5 - 1.0   # normalisation MobileNet
     it.set_tensor(inp["index"], x)
     it.invoke()

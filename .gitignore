@@ -23,6 +23,9 @@ backend-api/uploads/
 
 # Local AI training images and annotation manifest
 ai-service/training-data/
+ai-service/training-data-synthetic/
+ai-service/models/*.tflite
+ai-service/models/*_evaluation.json
 
 # OS/editor-generated files
 .DS_Store

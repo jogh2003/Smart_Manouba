@@ -34,6 +34,41 @@ pour les 11 catégories. Les fichiers collectés sont privés à la machine et e
 Un modèle ne sera fiable qu'après collecte, contrôle des étiquettes et évaluation sur des
 images distinctes de celles utilisées pour l'entraînement.
 
+### Génération locale et entraînement du modèle
+
+Un pipeline optionnel génère des images synthétiques avec un modèle Diffusers local, puis
+entraîne et exporte un MobileNetV2 TFLite compatible avec l'API. Depuis la racine du projet :
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r ai-service\requirements-generation.txt
+.\.venv\Scripts\python.exe ai-service\generate_synthetic_dataset.py --model-id stabilityai/sd-turbo --images-per-class 1 --steps 1 --guidance-scale 0
+```
+
+Après avoir collecté des photos réelles vérifiées dans les 11 catégories, installer TensorFlow
+et lancer l'entraînement :
+
+```powershell
+.\.venv\Scripts\python.exe -m pip install -r ai-service\requirements-training.txt
+.\.venv\Scripts\python.exe ai-service\train_model.py --epochs 12
+```
+
+SD-Turbo est un modèle de recherche ; consultez sa licence et ses conditions d'utilisation.
+Le premier lancement peut télécharger plusieurs gigaoctets du modèle Diffusers indiqué ;
+la génération s'exécute ensuite sur le CPU et peut être lente.
+Les images générées sont marquées « synthetic » et stockées séparément. Elles peuvent
+augmenter l'entraînement, mais ne sont jamais utilisées
+pour la validation ou le test. L'entraînement exige au minimum trois photos réelles vérifiées
+par catégorie pour construire les partitions ; c'est un seuil technique, pas un volume
+suffisant pour revendiquer une précision fiable. Visez au moins 30 photos réelles indépendantes
+réservées au test par catégorie (environ 150 photos réelles par catégorie avec le partage 60/20/20).
+Les images synthétiques sont plafonnées au nombre de photos réelles d'entraînement par catégorie.
+
+Le modèle et le rapport d'évaluation sont écrits sous `ai-service\models\` et exclus de Git.
+Le rapport mesure le TFLite exporté sur des photos réelles réservées au test ; redémarrez
+l'API après l'export pour charger le nouveau modèle. L'environnement Python qui exécute l'API
+doit également avoir TensorFlow 2.15.1 ou `tflite-runtime` pour charger le fichier TFLite.
+
 ## Démonstration locale
 
 Pour lancer l'interface citoyenne et le dashboard municipal, suivre le

@@ -1,0 +1,4 @@
+# Optional TFLite training (Python 3.11, Windows CPU).
+numpy<2
+Pillow>=10
+tensorflow==2.15.1
